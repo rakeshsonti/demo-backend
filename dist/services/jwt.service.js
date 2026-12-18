@@ -8,7 +8,7 @@ export const cookieOptions = {
 };
 export const signToken = (user) => jwt.sign({ name: user.name, email: user.email }, config.jwtSecret, {
     subject: user.id,
-    expiresIn: "1h",
+    expiresIn: "15m",
     algorithm: "HS256",
 });
 export function verifyToken(token) {

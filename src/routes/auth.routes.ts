@@ -1,8 +1,9 @@
-import { Router, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import { config } from "../config.js";
 import * as oauth from "../services/oauth.service.js";
 import * as users from "../services/user.service.js";
 import { TOKEN_COOKIE, cookieOptions, signToken } from "../services/jwt.service.js";
+import { REFRESH_TTL_MS, consumeRefreshToken, createRefreshToken } from "../services/refresh.service.js";
 
 export const authRouter = Router();
 
@@ -11,8 +12,28 @@ const fail = (res: Response, error: string) =>
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-const issueToken = (res: Response, user: { id: string; name: string; email: string }) =>
-  res.cookie(TOKEN_COOKIE, signToken(user), { ...cookieOptions, maxAge: 3_600_000 });
+const REFRESH_COOKIE = "refresh_token";
+const refreshOptions = { ...cookieOptions, path: "/auth" }; // sent only to /auth routes
+
+function issueTokens(res: Response, user: { id: string; name: string; email: string }) {
+  res.cookie(TOKEN_COOKIE, signToken(user), { ...cookieOptions, maxAge: 15 * 60 * 1000 });
+  res.cookie(REFRESH_COOKIE, createRefreshToken(user), { ...refreshOptions, maxAge: REFRESH_TTL_MS });
+  return res;
+}
+
+function clearTokens(req: Request, res: Response) {
+  const token = req.cookies?.[REFRESH_COOKIE];
+  if (token) consumeRefreshToken(token); // revoke on the server
+  res.clearCookie(TOKEN_COOKIE, cookieOptions);
+  res.clearCookie(REFRESH_COOKIE, refreshOptions);
+}
+
+authRouter.post("/auth/refresh", (req, res) => {
+  const token = req.cookies?.[REFRESH_COOKIE];
+  const user = token ? consumeRefreshToken(token) : null;
+  if (!user) return void res.status(401).json({ error: "Session expired" });
+  issueTokens(res, user).json({ message: "Refreshed" });
+});
 
 authRouter.post("/auth/register", async (req, res) => {
   const name = text(req.body?.name);
@@ -23,7 +44,7 @@ authRouter.post("/auth/register", async (req, res) => {
   }
   const user = await users.createUser(name, email, password);
   if (!user) return void res.status(409).json({ error: "Email already registered" });
-  issueToken(res, user).status(201).json({ message: "Registered" });
+  issueTokens(res, user).status(201).json({ message: "Registered" });
 });
 
 authRouter.post("/auth/login", async (req, res) => {
@@ -31,7 +52,7 @@ authRouter.post("/auth/login", async (req, res) => {
   const password: unknown = req.body?.password;
   const user = typeof password === "string" ? await users.verifyCredentials(email, password) : null;
   if (!user) return void res.status(401).json({ error: "Invalid email or password" });
-  issueToken(res, user).json({ message: "Logged in" });
+  issueTokens(res, user).json({ message: "Logged in" });
 });
 
 authRouter.get("/auth/login", (req, res) => {
@@ -56,7 +77,7 @@ authRouter.get("/auth/callback", async (req, res) => {
     req.session.regenerate((err) => {
       if (err) return fail(res, "server_error");
       req.session.user = user;
-      res.clearCookie(TOKEN_COOKIE, cookieOptions);
+      clearTokens(req, res);
       res.redirect(config.frontendUrl);
     });
   } catch {
@@ -64,11 +85,11 @@ authRouter.get("/auth/callback", async (req, res) => {
   }
 });
 
-authRouter.post("/logout", (req, res) => {
+authRouter.post("/auth/logout", (req, res) => {
   req.session.destroy((err) => {
     if (err) return void res.status(500).json({ error: "Logout failed" });
     res.clearCookie("connect.sid");
-    res.clearCookie(TOKEN_COOKIE, cookieOptions);
+    clearTokens(req, res);
     res.json({ message: "Logged out" });
   });
 });
