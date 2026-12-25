@@ -17,6 +17,8 @@ export async function createUser(name: string, email: string, password: string) 
   return user;
 }
 
+export const findUserByEmail = (email: string) => users.get(email.toLowerCase()) ?? null;
+
 export async function verifyCredentials(email: string, password: string) {
   const user = users.get(email);
   if (!user) return null;

@@ -124,8 +124,14 @@ const requireAdminKey: RequestHandler = (req, res, next) => {
 
 // Admin or support: cut off a user whose token was stolen.
 authRouter.post("/admin/revoke-user", requireAdminKey, async (req, res) => {
-  const userId = text(req.body?.userId);
-  if (!userId) return void res.status(400).json({ error: "userId is required" });
+  const email = text(req.body?.email);
+  let userId = text(req.body?.userId);
+  if (email) {
+    const user = users.findUserByEmail(email);
+    if (!user) return void res.status(404).json({ error: "User not found" });
+    userId = user.id;
+  }
+  if (!userId) return void res.status(400).json({ error: "email or userId is required" });
   await revokeUser(userId);
   console.warn(`[audit] admin revoked all tokens of user ${userId}`);
   res.json({ message: "User revoked" });
