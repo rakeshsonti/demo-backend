@@ -18,6 +18,7 @@ export interface UserProfile {
 declare module "express-session" {
   interface SessionData {
     oauthState?: string;
+    pkceVerifier?: string;
     user?: UserProfile;
   }
 }

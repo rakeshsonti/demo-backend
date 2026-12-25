@@ -61,7 +61,9 @@ authRouter.post("/auth/login", async (req, res) => {
 authRouter.get("/auth/login", (req, res) => {
   const state = oauth.createState();
   req.session.oauthState = state;
-  res.redirect(oauth.buildAuthorizationUrl(state));
+  const { verifier, challenge } = oauth.createPkce();
+  req.session.pkceVerifier = verifier;
+  res.redirect(oauth.buildAuthorizationUrl(state, challenge));
 });
 
 authRouter.get("/auth/callback", async (req, res) => {
@@ -69,10 +71,13 @@ authRouter.get("/auth/callback", async (req, res) => {
   if (typeof error === "string") return fail(res, error);
   if (typeof state !== "string" || state !== req.session.oauthState) return fail(res, "invalid_state");
   delete req.session.oauthState;
+  const verifier = req.session.pkceVerifier;
+  delete req.session.pkceVerifier;
+  if (!verifier) return fail(res, "missing_verifier");
   if (typeof code !== "string") return fail(res, "missing_code");
 
   try {
-    const token = await oauth.exchangeCode(code);
+    const token = await oauth.exchangeCode(code, verifier);
     if (!token) return fail(res, "token_exchange_failed");
     const user = await oauth.fetchUserInfo(token);
     if (!user) return fail(res, "userinfo_failed");
