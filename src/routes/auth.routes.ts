@@ -5,6 +5,7 @@ import * as oauth from "../services/oauth.service.js";
 import * as users from "../services/user.service.js";
 import { TOKEN_COOKIE, cookieOptions, signToken, verifyToken } from "../services/jwt.service.js";
 import { denylistToken, revokeUser } from "../services/revocation.service.js";
+import { enqueueWelcomeEmail } from "../queues/email.queue.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { REFRESH_TTL_MS, consumeRefreshToken, createRefreshToken } from "../services/refresh.service.js";
 
@@ -47,6 +48,10 @@ authRouter.post("/auth/register", async (req, res) => {
   }
   const user = await users.createUser(name, email, password);
   if (!user) return void res.status(409).json({ error: "Email already registered" });
+  // Fire and forget: registration must not fail or wait because of the email.
+  enqueueWelcomeEmail({ userId: user.id, name: user.name, email: user.email }).catch((err) =>
+    console.error("Could not queue welcome email:", err.message)
+  );
   (await issueTokens(res, user)).status(201).json({ message: "Registered" });
 });
 
